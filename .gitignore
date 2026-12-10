@@ -2,3 +2,5 @@
 /tmp/
 .idea/
 *.pdb
+/bw_stuff/bwapi-data/*.log
+/bw_stuff/bwapi-data/ai/*.dll

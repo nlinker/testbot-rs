@@ -3,6 +3,7 @@
 mod army;
 mod build_order;
 mod log;
+mod map_info;
 mod scouting;
 mod strategy;
 mod util;
