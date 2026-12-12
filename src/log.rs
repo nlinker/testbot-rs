@@ -5,7 +5,6 @@ pub struct Logger {
 }
 
 impl Logger {
-
     pub fn open() -> Logger {
         Logger::open_named(&log_name())
     }
