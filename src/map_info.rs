@@ -9,11 +9,7 @@ pub fn analyze(cx: Context<'_, '_>) -> Map {
     Map::initialize(&input).expect("the map analysis never fails on a real game")
 }
 
-/// Draws the choke points: an orange line between the ends, a red circle
-/// when blocked, a teal one when blocked by minerals, the width at the
-/// center. Every choke belongs to two areas and is drawn twice, as in the
-/// C++ original.
-pub fn draw(cx: Context<'_, '_>, map: &Map) {
+pub fn draw_choke_points(cx: Context<'_, '_>, map: &Map) {
     let game = cx.game();
     for area in map.areas() {
         for choke in area.choke_points() {
