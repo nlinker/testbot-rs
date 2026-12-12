@@ -1,12 +1,42 @@
 //! The BWEM map analysis and its overlay.
 
-use bwapi::{Color, Context, Position};
-use bwapi_sdk::bwem::{Map, NeutralKind, Node};
+use bwapi::{Color, Context, Position, TextSize, TilePosition};
+use bwapi_sdk::bwem::{Base, BaseId, Map, NeutralKind, Node};
 
 /// Analyzes the map once at the match start.
 pub fn analyze(cx: Context<'_, '_>) -> Map {
     let input = bwapi_sdk::adapter::map_input(cx);
     Map::initialize(&input).expect("the map analysis never fails on a real game")
+}
+
+/// The own expansions, found once at the match start.
+pub struct Expansions {
+    pub natural: Option<BaseId>,
+    pub third: Option<BaseId>,
+}
+
+/// The natural: the base closest to home by ground that is neither the
+/// main nor a starting location. The third: the same, the natural
+/// excluded. `None` when no connected base is left.
+pub fn expansions(map: &Map, home: TilePosition) -> Expansions {
+    let from = Position::new(home.x * 32 + 64, home.y * 32 + 48);
+    let mut candidates: Vec<(i32, Base<'_>)> = map
+        .areas()
+        .flat_map(|area| area.bases())
+        .filter(|base| !base.is_starting() && base.location() != home)
+        .filter_map(|base| {
+            map.choke_point_path(from, base.center())
+                .and_then(|path| path.length())
+                .map(|distance| (distance, base))
+        })
+        .collect();
+    candidates.sort_by_key(|&(distance, _)| distance);
+    let natural = candidates.first().map(|&(_, base)| base);
+    let third = candidates
+        .iter()
+        .find(|&&(_, base)| Some(base.location()) != natural.map(|base| base.location()))
+        .map(|&(_, base)| base);
+    Expansions { natural: natural.map(|base| base.id()), third: third.map(|base| base.id()) }
 }
 
 pub fn draw_choke_points(cx: Context<'_, '_>, map: &Map) {
@@ -37,7 +67,7 @@ pub fn draw_choke_points(cx: Context<'_, '_>, map: &Map) {
     }
 }
 
-pub fn draw_bases(cx: Context<'_, '_>, map: &Map) {
+pub fn draw_bases(cx: Context<'_, '_>, map: &Map, expansions: &Expansions) {
     let game = cx.game();
     for area in map.areas() {
         for base in area.bases() {
@@ -56,6 +86,19 @@ pub fn draw_bases(cx: Context<'_, '_>, map: &Map) {
                     Position::new((top_left.x + size.x) * 32, (top_left.y + size.y) * 32),
                     Color::ORANGE,
                 );
+            }
+
+            let label = if expansions.natural == Some(base.id()) {
+                Some("2")
+            } else if expansions.third == Some(base.id()) {
+                Some("3")
+            } else {
+                None
+            };
+            if let Some(label) = label {
+                game.set_text_size_with(TextSize::Large);
+                game.draw_text_map(base.center(), label);
+                game.set_text_size_with(TextSize::Default);
             }
         }
     }

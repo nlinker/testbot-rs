@@ -14,6 +14,7 @@ pub struct ZzzBot<'game> {
     own_units: UnitSet<'game>,
     minerals: UnitSet<'game>,
     map: bwapi_sdk::bwem::Map,
+    expansions: map_info::Expansions,
 }
 
 //
@@ -45,12 +46,13 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
             ),
         );
         let me = game.self_player().expect("the bot plays a match, not a replay");
-        Self { own_units: me.units(), minerals: game.minerals(), map }
+        let expansions = map_info::expansions(&map, me.start_location());
+        Self { own_units: me.units(), minerals: game.minerals(), map, expansions }
     }
 
     fn on_frame(&mut self, cx: Context<'_, 'game>) {
         map_info::draw_choke_points(cx, &self.map);
-        map_info::draw_bases(cx, &self.map);
+        map_info::draw_bases(cx, &self.map, &self.expansions);
         workers::update(cx, self);
     }
 }
