@@ -1,6 +1,6 @@
 //! The BWEM map analysis and its overlay.
 
-use bwapi::{Color, Context, Position, TextSize, TilePosition};
+use bwapi::{Color, Context, Position, TextSize, TilePosition, UnitType, WalkPosition};
 use bwapi_sdk::bwem::{Base, BaseId, Map, NeutralKind, Node};
 
 /// Analyzes the map once at the match start.
@@ -15,9 +15,8 @@ pub struct Expansions {
     pub third: Option<BaseId>,
 }
 
-/// The natural: the base closest to home by ground that is neither the
-/// main nor a starting location. The third: the same, the natural
-/// excluded. `None` when no connected base is left.
+/// The natural and the third: the bases closest to home by ground,
+/// excluding starting locations and each other.
 pub fn expansions(map: &Map, home: TilePosition) -> Expansions {
     let from = Position::new(home.x * 32 + 64, home.y * 32 + 48);
     let mut candidates: Vec<(i32, Base<'_>)> = map
@@ -39,6 +38,80 @@ pub fn expansions(map: &Map, home: TilePosition) -> Expansions {
     Expansions { natural: natural.map(|base| base.id()), third: third.map(|base| base.id()) }
 }
 
+/// Draws the walkable ground: a green dot per walkable mini tile, a grey
+/// box per neutral building, and its walk border with an orange dot where
+/// a medium unit fits.
+pub fn draw_walkable_areas(cx: Context<'_, '_>, map: &Map) {
+    let game = cx.game();
+    for x in 0..game.map_width() * 4 {
+        for y in 0..game.map_height() * 4 {
+            let walk = WalkPosition::new(x, y);
+            if passable(map, walk) {
+                let corner = Position::from(walk);
+                game.draw_box_map(
+                    Position::new(corner.x + 4, corner.y + 4),
+                    Position::new(corner.x + 5, corner.y + 5),
+                    Color::GREEN,
+                );
+            }
+        }
+    }
+
+    for unit in game.static_neutral_units().iter(cx) {
+        let unit_type = unit.initial_type();
+        if (unit_type == UnitType::ZERG_EGG || unit_type.is_building()) && !unit_type.is_resource_container() {
+            let tile = unit.initial_tile_position();
+            let size = unit_type.tile_size();
+            let (x, y) = (tile.x * 32, tile.y * 32);
+            game.draw_box_map(
+                Position::new(x, y),
+                Position::new(x + size.x * 32, y + size.y * 32),
+                Color::GREY,
+            );
+
+            for walk in outer_mini_tile_border(tile, size) {
+                if !passable(map, walk) || !wide_enough(map, walk) {
+                    continue;
+                }
+                let corner = Position::from(walk);
+                game.draw_box_map(corner, Position::new(corner.x + 8, corner.y + 8), Color::GREY);
+                game.draw_box_map(
+                    Position::new(corner.x + 4, corner.y + 4),
+                    Position::new(corner.x + 5, corner.y + 5),
+                    Color::ORANGE,
+                );
+            }
+        }
+    }
+}
+
+/// A walkable mini tile with no neutral on its tile.
+fn passable(map: &Map, walk: WalkPosition) -> bool {
+    map.mini_tile(walk).is_some_and(|mini| mini.is_walkable())
+        && map.tile(walk.into()).is_some_and(|tile| tile.neutral().is_none())
+}
+
+/// Whether a medium unit fits through: one diagonal pair of neighbours
+/// is passable in both legs.
+fn wide_enough(map: &Map, walk: WalkPosition) -> bool {
+    [(1, 1), (1, -1), (-1, 1), (-1, -1)].into_iter().any(|(dx, dy)| {
+        passable(map, WalkPosition::new(walk.x + dx, walk.y))
+            && passable(map, WalkPosition::new(walk.x + dx, walk.y + dy))
+    })
+}
+
+/// The ring of walk positions one mini tile outside the tile rectangle.
+fn outer_mini_tile_border(top_left: TilePosition, size: TilePosition) -> Vec<WalkPosition> {
+    let (left, top) = (top_left.x * 4 - 1, top_left.y * 4 - 1);
+    let (right, bottom) = ((top_left.x + size.x) * 4, (top_left.y + size.y) * 4);
+    (top..=bottom)
+        .flat_map(|y| (left..=right).map(move |x| WalkPosition::new(x, y)))
+        .filter(|walk| walk.x == left || walk.x == right || walk.y == top || walk.y == bottom)
+        .collect()
+}
+
+/// Draws every choke point: an orange line, a red circle when blocked, a
+/// teal one when blocked by minerals, the width at the center.
 pub fn draw_choke_points(cx: Context<'_, '_>, map: &Map) {
     let game = cx.game();
     for area in map.areas() {
@@ -67,6 +140,8 @@ pub fn draw_choke_points(cx: Context<'_, '_>, map: &Map) {
     }
 }
 
+/// Draws every base: a blue box, a cyan circle per mineral, an orange
+/// box per geyser, a big `2` or `3` on the own natural and third.
 pub fn draw_bases(cx: Context<'_, '_>, map: &Map, expansions: &Expansions) {
     let game = cx.game();
     for area in map.areas() {
