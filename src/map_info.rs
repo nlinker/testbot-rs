@@ -36,3 +36,27 @@ pub fn draw_choke_points(cx: Context<'_, '_>, map: &Map) {
         }
     }
 }
+
+pub fn draw_bases(cx: Context<'_, '_>, map: &Map) {
+    let game = cx.game();
+    for area in map.areas() {
+        for base in area.bases() {
+            let spot = base.location();
+            let (x, y) = (spot.x * 32, spot.y * 32);
+            game.draw_box_map(Position::new(x, y), Position::new(x + 4 * 32, y + 3 * 32), Color::BLUE);
+
+            for mineral in base.minerals() {
+                game.draw_circle_map(mineral.position(), 30, Color::CYAN);
+            }
+            for geyser in base.geysers() {
+                let top_left = geyser.top_left();
+                let size = geyser.size();
+                game.draw_box_map(
+                    Position::new(top_left.x * 32, top_left.y * 32),
+                    Position::new((top_left.x + size.x) * 32, (top_left.y + size.y) * 32),
+                    Color::ORANGE,
+                );
+            }
+        }
+    }
+}

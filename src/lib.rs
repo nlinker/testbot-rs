@@ -50,6 +50,7 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
 
     fn on_frame(&mut self, cx: Context<'_, 'game>) {
         map_info::draw_choke_points(cx, &self.map);
+        map_info::draw_bases(cx, &self.map);
         workers::update(cx, self);
     }
 }
