@@ -37,8 +37,6 @@ pub fn render_png(map: &Map, expansions: &Expansions) {
         }
     }
 
-    draw_base_paths(map, &mut canvas);
-
     let mut drawn: HashSet<u32> = HashSet::new();
     for area in map.areas() {
         for choke in area.choke_points() {
