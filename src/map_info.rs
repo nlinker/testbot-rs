@@ -37,25 +37,7 @@ pub fn render_png(map: &Map, expansions: &Expansions) {
         }
     }
 
-    // The ground path between every pair of bases: a polyline through the
-    // centers of the choke points on the route.
-    let bases: Vec<Position> = map
-        .areas()
-        .flat_map(|area| area.bases())
-        .map(|base| base.center())
-        .collect();
-    for (index, &from) in bases.iter().enumerate() {
-        for &to in &bases[index + 1..] {
-            if let Some(path) = map.choke_point_path(from, to) {
-                let mut previous = to_walk(from);
-                for choke in path.iter() {
-                    canvas.line(previous, choke.center(), [255, 0, 255, 255]);
-                    previous = choke.center();
-                }
-                canvas.line(previous, to_walk(to), [255, 0, 255, 255]);
-            }
-        }
-    }
+    draw_base_paths(map, &mut canvas);
 
     let mut drawn: HashSet<u32> = HashSet::new();
     for area in map.areas() {
@@ -131,19 +113,39 @@ pub fn render_area_png(map: &Map) {
         }
     }
 
+    draw_base_paths(map, &mut canvas);
+
     canvas.write_png(Path::new("bwapi-data/map-overlay-area.png"));
 }
 
-/// A color per area id: the multipliers are odd, so ids next to each other
-/// never collide in a component and neighboring areas stay distinguishable.
+/// The ground path between every pair of bases: a polyline through the
+/// centers of the choke points on the route.
+fn draw_base_paths(map: &Map, canvas: &mut Canvas) {
+    let bases: Vec<Position> = map
+        .areas()
+        .flat_map(|area| area.bases())
+        .map(|base| base.center())
+        .collect();
+    for (index, &from) in bases.iter().enumerate() {
+        for &to in &bases[index + 1..] {
+            if let Some(path) = map.choke_point_path(from, to) {
+                let mut previous = to_walk(from);
+                for choke in path.iter() {
+                    canvas.line(previous, choke.center(), [255, 0, 255, 255]);
+                    previous = choke.center();
+                }
+                canvas.line(previous, to_walk(to), [255, 0, 255, 255]);
+            }
+        }
+    }
+}
+
+/// A pastel color per area id: the multipliers are odd, so ids next to each
+/// other stay distinct even after the grey mix.
 fn area_color(id: i16) -> [u8; 4] {
     let id = id as u32;
-    [
-        ((id * 61) % 256) as u8,
-        ((id * 127) % 256) as u8,
-        ((id * 193) % 256) as u8,
-        255,
-    ]
+    let mix = |channel: u32| (channel / 2 + 96) as u8;
+    [mix((id * 61) % 256), mix((id * 127) % 256), mix((id * 193) % 256), 255]
 }
 
 /// The walk tile a pixel position falls into.
