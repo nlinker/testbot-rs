@@ -20,3 +20,4 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 [dependencies]
 bwapi = { path = "../bwapi-rs/crates/bwapi" }
 bwapi-sdk = { path = "../bwapi-rs/crates/sdk" }
+png = "0.18.1"

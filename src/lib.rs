@@ -10,11 +10,17 @@ use bwapi::{Bot, Context, Flag, UnitSet};
 
 use crate::log::Logger;
 
+/// Whether the walkability overlay is drawn: thousands of boxes per
+/// frame, off unless the ground itself is under study.
+const DRAW_WALKABLE_AREAS: bool = false;
+
 pub struct ZzzBot<'game> {
     own_units: UnitSet<'game>,
     minerals: UnitSet<'game>,
     map: bwapi_sdk::bwem::Map,
     expansions: map_info::Expansions,
+    /// Whether the map overlay PNG is rendered already: once per run.
+    overlay_rendered: bool,
 }
 
 //
@@ -36,6 +42,7 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
             ),
         );
         let map = map_info::analyze(cx);
+        map_info::dump_choke_points(&map);
         logger.line(
             game.frame_count(),
             &format!(
@@ -47,11 +54,20 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
         );
         let me = game.self_player().expect("the bot plays a match, not a replay");
         let expansions = map_info::expansions(&map, me.start_location());
-        Self { own_units: me.units(), minerals: game.minerals(), map, expansions }
+        Self { own_units: me.units(), minerals: game.minerals(), map, expansions, overlay_rendered: false }
     }
 
     fn on_frame(&mut self, cx: Context<'_, 'game>) {
-        map_info::draw_walkable_areas(cx, &self.map);
+        // The overlay PNG renders on the first frame, once per run: by then
+        // the match has truly started and any live state is settled.
+        if !self.overlay_rendered {
+            self.overlay_rendered = true;
+            map_info::render_png(&self.map, &self.expansions);
+            map_info::render_area_png(&self.map);
+        }
+        if DRAW_WALKABLE_AREAS {
+            map_info::draw_walkable_areas(cx, &self.map);
+        }
         map_info::draw_choke_points(cx, &self.map);
         map_info::draw_bases(cx, &self.map, &self.expansions);
         workers::update(cx, self);

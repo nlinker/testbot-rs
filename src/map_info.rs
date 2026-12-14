@@ -1,5 +1,7 @@
 //! The BWEM map analysis and its overlay.
 
+use std::{collections::HashSet, fs::File, io::BufWriter, path::Path};
+
 use bwapi::{Color, Context, Position, TextSize, TilePosition, UnitType, WalkPosition};
 use bwapi_sdk::bwem::{Base, BaseId, Map, NeutralKind, Node};
 
@@ -7,6 +9,255 @@ use bwapi_sdk::bwem::{Base, BaseId, Map, NeutralKind, Node};
 pub fn analyze(cx: Context<'_, '_>) -> Map {
     let input = bwapi_sdk::adapter::map_input(cx);
     Map::initialize(&input).expect("the map analysis never fails on a real game")
+}
+
+/// Renders the whole map with its overlay into `bwapi-data/map-overlay.png`,
+/// one pixel per walk tile: the terrain as a minimap, the choke lines, the
+/// bases. A validation artifact - the same render runs in Microwave, the
+/// images must agree pixel by pixel.
+pub fn render_png(map: &Map, expansions: &Expansions) {
+    let (width, height) = (map.size().x * 4, map.size().y * 4);
+    let mut canvas = Canvas::new(width, height);
+
+    // The terrain: sea and lakes blue, the ground grey by its height level.
+    for y in 0..height {
+        for x in 0..width {
+            let walk = WalkPosition::new(x, y);
+            let pixel = match map.mini_tile(walk) {
+                Some(mini) if mini.is_sea() => [30, 50, 110, 255],
+                Some(mini) if mini.is_lake() => [60, 90, 150, 255],
+                Some(mini) if mini.is_walkable() => {
+                    let height_level = map.tile(walk.into()).map_or(0, |tile| tile.ground_height()).clamp(0, 4);
+                    let grey = 90 + height_level as u8 * 40;
+                    [grey, grey, grey, 255]
+                }
+                _ => [25, 25, 25, 255],
+            };
+            canvas.set(x, y, pixel);
+        }
+    }
+
+    // The ground path between every pair of bases: a polyline through the
+    // centers of the choke points on the route.
+    let bases: Vec<Position> = map
+        .areas()
+        .flat_map(|area| area.bases())
+        .map(|base| base.center())
+        .collect();
+    for (index, &from) in bases.iter().enumerate() {
+        for &to in &bases[index + 1..] {
+            if let Some(path) = map.choke_point_path(from, to) {
+                let mut previous = to_walk(from);
+                for choke in path.iter() {
+                    canvas.line(previous, choke.center(), [255, 0, 255, 255]);
+                    previous = choke.center();
+                }
+                canvas.line(previous, to_walk(to), [255, 0, 255, 255]);
+            }
+        }
+    }
+
+    let mut drawn: HashSet<u32> = HashSet::new();
+    for area in map.areas() {
+        for choke in area.choke_points() {
+            if !drawn.insert(choke.id().index()) {
+                continue;
+            }
+            let end1 = choke.node(Node::End1);
+            let end2 = choke.node(Node::End2);
+            canvas.line(end1, end2, [255, 140, 0, 255]);
+            let center = choke.center();
+            if choke.is_blocked() {
+                canvas.circle(center, 1, [255, 0, 0, 255], false);
+            }
+            if choke
+                .blocking_neutral()
+                .is_some_and(|neutral| neutral.kind() == NeutralKind::Mineral)
+            {
+                canvas.circle(center, 1, [0, 200, 200, 255], true);
+            }
+        }
+        for base in area.bases() {
+            let spot = base.location();
+            let color = if expansions.natural == Some(base.id()) {
+                [255, 255, 0, 255]
+            } else if expansions.third == Some(base.id()) {
+                [160, 0, 255, 255]
+            } else {
+                [0, 60, 255, 255]
+            };
+            canvas.box_outline(spot.x * 4, spot.y * 4, 16, 12, color);
+            for mineral in base.minerals() {
+                let position = mineral.position();
+                canvas.set(position.x / 8, position.y / 8, [0, 255, 255, 255]);
+            }
+            for geyser in base.geysers() {
+                let top_left = geyser.top_left();
+                let size = geyser.size();
+                canvas.box_outline(
+                    top_left.x * 4,
+                    top_left.y * 4,
+                    size.x * 4,
+                    size.y * 4,
+                    [255, 140, 0, 255],
+                );
+            }
+        }
+    }
+
+    canvas.write_png(Path::new("bwapi-data/map-overlay.png"));
+}
+
+/// Renders the areas into `bwapi-data/map-overlay-area.png`: every walkable
+/// mini tile colored by its area id. A validation artifact like
+/// `map-overlay.png`.
+pub fn render_area_png(map: &Map) {
+    let (width, height) = (map.size().x * 4, map.size().y * 4);
+    let mut canvas = Canvas::new(width, height);
+
+    for y in 0..height {
+        for x in 0..width {
+            let walk = WalkPosition::new(x, y);
+            let pixel = match map.mini_tile(walk) {
+                Some(mini) if mini.is_sea() => [30, 50, 110, 255],
+                Some(mini) if mini.is_lake() => [60, 90, 150, 255],
+                Some(mini) => match mini.area_id() {
+                    id if id > 0 => area_color(id),
+                    _ => [25, 25, 25, 255],
+                },
+                None => [25, 25, 25, 255],
+            };
+            canvas.set(x, y, pixel);
+        }
+    }
+
+    canvas.write_png(Path::new("bwapi-data/map-overlay-area.png"));
+}
+
+/// A color per area id: the multipliers are odd, so ids next to each other
+/// never collide in a component and neighboring areas stay distinguishable.
+fn area_color(id: i16) -> [u8; 4] {
+    let id = id as u32;
+    [
+        ((id * 61) % 256) as u8,
+        ((id * 127) % 256) as u8,
+        ((id * 193) % 256) as u8,
+        255,
+    ]
+}
+
+/// The walk tile a pixel position falls into.
+fn to_walk(position: Position) -> WalkPosition {
+    WalkPosition::new(position.x / 8, position.y / 8)
+}
+
+/// A tiny RGBA image with the primitives the overlay needs.
+struct Canvas {
+    width: i32,
+    height: i32,
+    pixels: Vec<[u8; 4]>,
+}
+
+impl Canvas {
+    fn new(width: i32, height: i32) -> Self {
+        Canvas { width, height, pixels: vec![[0, 0, 0, 255]; (width * height) as usize] }
+    }
+
+    fn set(&mut self, x: i32, y: i32, pixel: [u8; 4]) {
+        if (0..self.width).contains(&x) && (0..self.height).contains(&y) {
+            self.pixels[(y * self.width + x) as usize] = pixel;
+        }
+    }
+
+    /// A straight line between two walk positions, Bresenham.
+    fn line(&mut self, from: WalkPosition, to: WalkPosition, pixel: [u8; 4]) {
+        let (x0, y0, x1, y1) = (from.x, from.y, to.x, to.y);
+        let (dx, dy) = (x1 - x0, y1 - y0);
+        let steps = dx.abs().max(dy.abs());
+        for step in 0..=steps {
+            let x = x0 + dx * step / steps.max(1);
+            let y = y0 + dy * step / steps.max(1);
+            self.set(x, y, pixel);
+        }
+    }
+
+    /// A circle around a walk position, filled or an outline.
+    fn circle(&mut self, center: WalkPosition, radius: i32, pixel: [u8; 4], filled: bool) {
+        let r2 = radius * radius;
+        for dy in -radius - 1..=radius + 1 {
+            for dx in -radius - 1..=radius + 1 {
+                let d2 = dx * dx + dy * dy;
+                if d2 <= r2 && (filled || d2 >= (radius - 1) * (radius - 1)) {
+                    self.set(center.x + dx, center.y + dy, pixel);
+                }
+            }
+        }
+    }
+
+    /// A one pixel outline of a rectangle.
+    fn box_outline(&mut self, x: i32, y: i32, width: i32, height: i32, pixel: [u8; 4]) {
+        for dx in 0..width {
+            self.set(x + dx, y, pixel);
+            self.set(x + dx, y + height - 1, pixel);
+        }
+        for dy in 0..height {
+            self.set(x, y + dy, pixel);
+            self.set(x + width - 1, y + dy, pixel);
+        }
+    }
+
+    fn write_png(&self, path: &Path) {
+        let Ok(file) = File::create(path) else {
+            return;
+        };
+        let mut writer = png::Encoder::new(BufWriter::new(file), self.width as u32, self.height as u32);
+        writer.set_color(png::ColorType::Rgba);
+        writer.set_depth(png::BitDepth::Eight);
+        let Ok(mut writer) = writer.write_header() else {
+            return;
+        };
+        let raw: Vec<u8> = self.pixels.iter().flat_map(|p| p.iter().copied()).collect();
+        let _ = writer.write_image_data(&raw);
+    }
+}
+
+/// Debug dump of every choke point, once per match: the ends, the center
+/// and the altitudes of the frontier, in frontier order. For diffing
+/// against the C++ BWEM of Microwave.
+pub fn dump_choke_points(map: &Map) {
+    let mut seen: Vec<u32> = Vec::new();
+    let mut text = String::new();
+    for area in map.areas() {
+        for choke in area.choke_points() {
+            if seen.contains(&choke.id().index()) {
+                continue;
+            }
+            seen.push(choke.id().index());
+            let (a, b) = choke.areas();
+            let end1 = choke.node(Node::End1);
+            let end2 = choke.node(Node::End2);
+            let altitudes: Vec<i32> = choke
+                .geometry()
+                .iter()
+                .map(|w| i32::from(map.mini_tile(*w).map_or(0, |mini| mini.altitude())))
+                .collect();
+            text.push_str(&format!(
+                "choke #{} areas {},{} ends {},{} {},{} center {},{} geom {} alt {}\n",
+                choke.id().index(),
+                a.id().get(),
+                b.id().get(),
+                end1.x,
+                end1.y,
+                end2.x,
+                end2.y,
+                choke.center().x,
+                choke.center().y,
+                choke.geometry().len(),
+                altitudes.iter().map(|a| a.to_string()).collect::<Vec<_>>().join(","),
+            ));
+        }
+    }
+    let _ = std::fs::write("bwapi-data/zzzkbot-chokes.log", text);
 }
 
 /// The own expansions, found once at the match start.
