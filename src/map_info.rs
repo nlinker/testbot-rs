@@ -2,13 +2,19 @@
 
 use std::{collections::HashSet, fs::File, io::BufWriter, path::Path};
 
-use bwapi::{Color, Context, Position, TextSize, TilePosition, UnitType, WalkPosition};
-use bwapi_sdk::bwem::{Base, BaseId, Map, NeutralKind, Node};
+use bwapi::{Color, Context, Position, Race, TextSize, TilePosition, UnitType, WalkPosition};
+use bwapi_sdk::{
+    adapter, bweb,
+    bwem::{Base, BaseId, Map, NeutralKind, Node},
+};
 
 /// Analyzes the map once at the match start.
 pub fn analyze(cx: Context<'_, '_>) -> Map {
     let input = bwapi_sdk::adapter::map_input(cx);
-    Map::initialize(&input).expect("the map analysis never fails on a real game")
+    let mut map = Map::initialize(&input).expect("the map analysis never fails on a real game");
+    // Not part of `initialize`: BWEB's stations need the starting bases.
+    map.find_bases_for_starting_locations();
+    map
 }
 
 /// Renders the whole map with its overlay into `bwapi-data/map-overlay.png`,
@@ -219,6 +225,126 @@ impl Canvas {
         let raw: Vec<u8> = self.pixels.iter().flat_map(|p| p.iter().copied()).collect();
         let _ = writer.write_image_data(&raw);
     }
+}
+
+/// Dumps the BWEB stations, walls and blocks into
+/// `bwapi-data/bweb.<race>.txt`, in the format of the bwapi-rs fixtures.
+/// Microwave writes the same dump in C++: the two must agree line by line.
+/// The wall is the preset of `WallSpec::natural`, the blocks are found after
+/// it, exactly as the Microwave dump does.
+pub fn dump_bweb(cx: Context<'_, '_>, map: &Map) {
+    let game = cx.game();
+    let me = game.self_player().expect("the bot plays a match, not a replay");
+    let race = me.race();
+    let race_name = match race {
+        Race::TERRAN => "terran",
+        Race::PROTOSS => "protoss",
+        _ => "zerg",
+    };
+
+    let input = adapter::map_input(cx);
+    let mut layout = bweb::Layout::new(map, &input);
+    let stations = bweb::Stations::analyze(map, &mut layout, me.start_location(), race);
+    let enemy = game.enemy().map_or(Race::NONE, |enemy| enemy.race());
+    let mut walls = bweb::Walls::new(map);
+    if let Ok(spec) = bweb::WallSpec::natural(race, enemy, map, &stations) {
+        let state = adapter::start_state(cx);
+        let _ = walls.build(map, &mut layout, &stations, &state, &spec);
+    }
+    let state = adapter::start_state(cx);
+    let blocks = bweb::Blocks::find(map, &mut layout, &stations, race, &state);
+
+    let tile = |t: TilePosition| format!("{},{}", t.x, t.y);
+    fn tiles(list: impl IntoIterator<Item = TilePosition>) -> String {
+        let mut sorted: Vec<TilePosition> = list.into_iter().collect();
+        sorted.sort();
+        sorted.dedup();
+        sorted
+            .iter()
+            .map(|t| format!("{},{}", t.x, t.y))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+    let slot = |t: Option<TilePosition>| t.map_or("-".to_owned(), tile);
+    let location =
+        |station: Option<&bweb::Station>| station.map_or("-".to_owned(), |s| tile(map.base(s.base()).location()));
+
+    let mut text = String::new();
+    text.push_str("answers bweb 1\n");
+    let map_file = game.map_file_name().into_bytes();
+    let map_name = String::from_utf8_lossy(&map_file);
+    text.push_str(&format!("map {map_name}\n"));
+    text.push_str(&format!("race {}\n", race.id()));
+    text.push_str(&format!("starting_main {}\n", location(stations.own_main())));
+    text.push_str(&format!("starting_natural {}\n", location(stations.own_natural())));
+
+    let station_list: Vec<&bweb::Station> = stations.iter().collect();
+    text.push_str(&format!("stations {}\n", station_list.len()));
+    for station in station_list {
+        let base = map.base(station.base());
+        let centroid = station.resource_centroid();
+        text.push_str(&format!(
+            "{}{}{} choke {} centroid {},{} small {} medium {} angle {:.9} defenses {} \
+             angle_bits {:016x}\n",
+            tile(base.location()),
+            if station.is_main() { " main" } else { "" },
+            if station.is_natural() { " natural" } else { "" },
+            station
+                .choke_point()
+                .map_or("-".to_owned(), |cp| cp.index().to_string()),
+            centroid.x,
+            centroid.y,
+            slot(station.small_slot()),
+            slot(station.medium_slot()),
+            station.defense_angle(),
+            tiles(station.defenses().iter().copied()),
+            station.defense_angle().to_bits(),
+        ));
+    }
+
+    let block_list: Vec<&bweb::Block> = blocks.iter().collect();
+    text.push_str(&format!("blocks {}\n", block_list.len()));
+    for block in block_list {
+        let center = block.center();
+        text.push_str(&format!(
+            "{} size {} {} center {},{}{}{} small {} | medium {} | large {} | wide {}\n",
+            tile(block.tile()),
+            block.width(),
+            block.height(),
+            center.x,
+            center.y,
+            if block.is_proxy() { " proxy" } else { "" },
+            if block.is_defensive() { " defensive" } else { "" },
+            tiles(block.small_tiles().iter().copied()),
+            tiles(block.medium_tiles().iter().copied()),
+            tiles(block.large_tiles().iter().copied()),
+            tiles(block.wide_tiles().iter().copied()),
+        ));
+    }
+
+    let mut wall_list: Vec<&bweb::Wall> = walls.iter().collect();
+    wall_list.sort_by_key(|wall| wall.choke_point().index());
+    text.push_str(&format!("walls {}\n", wall_list.len()));
+    for wall in wall_list {
+        let defenses: Vec<String> = (0..=3)
+            .filter(|row| !wall.defenses(*row).is_empty())
+            .map(|row| format!("{row}: {}", tiles(wall.defenses(row).iter().copied())))
+            .collect();
+        text.push_str(&format!(
+            "angle {:.9} small {} | medium {} | large {} | openings {} | defenses {} | \
+             choke {} area {} angle_bits {:016x}\n",
+            wall.defense_angle(),
+            tiles(wall.small_tiles().iter().copied()),
+            tiles(wall.medium_tiles().iter().copied()),
+            tiles(wall.large_tiles().iter().copied()),
+            tiles(wall.openings().iter().copied()),
+            defenses.join(" / "),
+            wall.choke_point().index(),
+            wall.area().get(),
+            wall.defense_angle().to_bits(),
+        ));
+    }
+    let _ = std::fs::write(format!("bwapi-data/bweb.{race_name}.txt"), text);
 }
 
 /// Debug dump of every choke point, once per match: the ends, the center

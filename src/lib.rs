@@ -28,9 +28,8 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
     fn on_start(cx: Context<'_, 'game>) -> Self {
         let game = cx.game();
         game.set_local_speed(1);
-        // Debug: the whole map, on screen and through the API.
+        // Debug: the whole map through the API.
         game.enable_flag(Flag::CompleteMapInformation);
-        game.send_text("black sheep wall");
         let logger = Rc::new(Logger::open());
         logger.line(
             game.frame_count(),
@@ -64,6 +63,7 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
             self.overlay_rendered = true;
             map_info::render_png(&self.map, &self.expansions);
             map_info::render_area_png(&self.map);
+            map_info::dump_bweb(cx, &self.map);
         }
         if DRAW_WALKABLE_AREAS {
             map_info::draw_walkable_areas(cx, &self.map);
