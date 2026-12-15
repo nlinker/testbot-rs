@@ -283,12 +283,34 @@ pub fn dump_bweb(cx: Context<'_, '_>, map: &Map) {
     for station in station_list {
         let base = map.base(station.base());
         let centroid = station.resource_centroid();
+        // Diagnostic: the defense centroid as find_defenses sees it
+        let mut def_centroid = Position::new(0, 0);
+        let mut count = 0;
+        for mineral in base.minerals() {
+            def_centroid = def_centroid + mineral.position();
+            count += 1;
+        }
+        if count > 0 {
+            def_centroid = def_centroid / count;
+        }
+        let mut geyser_count = 0;
+        let mut geysers: Vec<_> = base.geysers().collect();
+        geysers.sort_by_key(|geyser| geyser.top_left());
+        for geyser in geysers {
+            def_centroid = (def_centroid + geyser.position()) / 2;
+            geyser_count += 1;
+        }
         text.push_str(&format!(
-            "{}{}{} choke {} centroid {},{} small {} medium {} angle {:.9} defenses {} \
-             angle_bits {:016x}\n",
+            "{}{}{} gey {} bcenter {},{} defcent {},{} choke {} centroid {},{} small {} medium {} \
+             angle {:.9} defenses {} angle_bits {:016x}\n",
             tile(base.location()),
             if station.is_main() { " main" } else { "" },
             if station.is_natural() { " natural" } else { "" },
+            geyser_count,
+            base.center().x,
+            base.center().y,
+            def_centroid.x,
+            def_centroid.y,
             station
                 .choke_point()
                 .map_or("-".to_owned(), |cp| cp.index().to_string()),
