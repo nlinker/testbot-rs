@@ -2,11 +2,11 @@
 
 use bwapi::{Context, Unit, UnitType};
 
-use crate::ZzzBot;
+use crate::TestBot;
 
 const MINERAL_DEPOT_RADIUS: i32 = 10 * 32;
 
-pub fn update<'game>(cx: Context<'_, 'game>, bot: &ZzzBot<'game>) {
+pub fn update<'game>(cx: Context<'_, 'game>, bot: &TestBot<'game>) {
     let game = cx.game();
     let me = game.self_player().expect("the bot plays a match, not a replay");
     let mut minerals = me.minerals();
@@ -49,7 +49,7 @@ pub fn update<'game>(cx: Context<'_, 'game>, bot: &ZzzBot<'game>) {
 }
 
 /// Newly created Drones are picked up here on the next frame and sent mining.
-fn assign_idle_drones<'game>(cx: Context<'_, 'game>, bot: &ZzzBot<'game>) {
+fn assign_idle_drones<'game>(cx: Context<'_, 'game>, bot: &TestBot<'game>) {
     let depots: Vec<_> = bot
         .own_units
         .iter(cx)

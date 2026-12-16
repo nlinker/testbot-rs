@@ -1,4 +1,4 @@
-# zzzkbot-rs
+# testbot-rs
 
 StarCraft: Brood War bot on [bwapi-rs](../bwapi-rs). Zerg logic is inspired by Chris Coxe's
 [ZZZKBot](https://github.com/chriscoxe/ZZZKBot); the implementation is original.

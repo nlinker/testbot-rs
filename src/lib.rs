@@ -11,20 +11,19 @@ use bwapi::{Bot, Context, Flag, UnitSet};
 
 use crate::log::Logger;
 
-pub struct ZzzBot<'game> {
+pub struct TestBot<'game> {
     own_units: UnitSet<'game>,
     minerals: UnitSet<'game>,
     map: bwapi_sdk::bwem::Map,
     expansions: map_info::Expansions,
-    /// Whether the walkability overlay is drawn: thousands of boxes per
-    /// frame, off unless the ground itself is under study.
+    /// Thousands of boxes per frame, off unless the ground itself is under study.
     draw_walkable_areas: bool,
     /// Whether the map overlay PNG is rendered already: once per run.
     overlay_rendered: bool,
 }
 
 //
-impl<'game> Bot<'game> for ZzzBot<'game> {
+impl<'game> Bot<'game> for TestBot<'game> {
     fn on_start(cx: Context<'_, 'game>) -> Self {
         let game = cx.game();
         game.set_local_speed(1);
@@ -59,7 +58,7 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
             minerals: game.minerals(),
             map,
             expansions,
-            draw_walkable_areas: std::env::var_os("ZZZK_DRAW_WALKABLE").is_some(),
+            draw_walkable_areas: false,
             overlay_rendered: false,
         }
     }
@@ -82,4 +81,4 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
     }
 }
 
-bwapi::bot!(ZzzBot);
+bwapi::bot!(TestBot);

@@ -383,7 +383,7 @@ pub fn dump_choke_points(map: &Map) {
             ));
         }
     }
-    let _ = std::fs::write("bwapi-data/zzzkbot-chokes.log", text);
+    let _ = std::fs::write("bwapi-data/testbot-chokes.log", text);
 }
 
 /// The own expansions, found once at the match start.
