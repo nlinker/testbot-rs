@@ -1,5 +1,6 @@
 //! Minimal Zerg economy bot: mine minerals and produce Drones and Overlords.
 
+mod fixture;
 mod log;
 mod map_info;
 mod workers;
@@ -41,6 +42,7 @@ impl<'game> Bot<'game> for ZzzBot<'game> {
             ),
         );
         let map = map_info::analyze(cx);
+        fixture::dump(cx);
         map_info::dump_choke_points(&map);
         logger.line(
             game.frame_count(),
