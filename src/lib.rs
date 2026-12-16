@@ -18,6 +18,9 @@ pub struct TestBot<'game> {
     expansions: map_info::Expansions,
     /// Thousands of boxes per frame, off unless the ground itself is under study.
     draw_walkable_areas: bool,
+    /// Whether the overlay PNGs are rendered: DRAW_MAP_OVERLAYS in the
+    /// environment, off by default.
+    render_pngs: bool,
     /// Whether the map overlay PNG is rendered already: once per run.
     overlay_rendered: bool,
 }
@@ -59,17 +62,22 @@ impl<'game> Bot<'game> for TestBot<'game> {
             map,
             expansions,
             draw_walkable_areas: false,
+            render_pngs: std::env::var_os("DRAW_MAP_OVERLAYS").is_some_and(|value| value != "0"),
             overlay_rendered: false,
         }
     }
 
     fn on_frame(&mut self, cx: Context<'_, 'game>) {
         // The overlay PNG renders on the first frame, once per run: by then
-        // the match has truly started and any live state is settled.
+        // the match has truly started and any live state is settled. Only
+        // with DRAW_MAP_OVERLAYS in the environment: a render costs seconds per
+        // map, and the fixture dumps do not need it.
         if !self.overlay_rendered {
             self.overlay_rendered = true;
-            map_info::render_png(&self.map, &self.expansions);
-            map_info::render_area_png(&self.map);
+            if self.render_pngs {
+                map_info::render_png(&self.map, &self.expansions);
+                map_info::render_area_png(&self.map);
+            }
             map_info::dump_bweb(cx, &self.map);
         }
         if self.draw_walkable_areas {
