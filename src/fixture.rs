@@ -77,9 +77,13 @@ pub fn dump(cx: Context<'_, '_>) {
         i32::from(game.has_creep(bwapi::TilePosition::new(x, y)))
     });
     let depot = me.race().resource_depot().id();
-    write_grid(&mut out, &format!("can_build_here {depot}"), width, height, &mut |x, y| {
-        i32::from(game.can_build_here(bwapi::TilePosition::new(x, y), me.race().resource_depot()))
-    });
+    write_grid(
+        &mut out,
+        &format!("can_build_here {depot}"),
+        width,
+        height,
+        &mut |x, y| i32::from(game.can_build_here(bwapi::TilePosition::new(x, y), me.race().resource_depot())),
+    );
 
     std::fs::write("fixture.txt", out).expect("write fixture.txt");
 }
