@@ -59,17 +59,24 @@ pub fn dump(cx: Context<'_, '_>) {
     for (i, unit) in neutrals.iter().enumerate() {
         let tile = unit.initial_tile_position();
         let position = unit.initial_position();
+        // Only resource units carry a meaningful count; the network game
+        // creation leaves the field as uninitialized heap for the rest,
+        // so canonicalize it to zero the way a single player match has it.
+        let type_ = unit.initial_type();
+        let resources =
+            i32::from(type_.is_mineral_field() || type_.id() == bwapi::UnitType::RESOURCE_VESPENE_GEYSER.id())
+                * unit.initial_resources();
         writeln!(
             out,
             "{} {} {} {},{} {},{} {}",
             i + 1,
             unit.unit_type().id(),
-            unit.initial_type().id(),
+            type_.id(),
             tile.x,
             tile.y,
             position.x,
             position.y,
-            unit.initial_resources()
+            resources
         )
         .unwrap();
     }

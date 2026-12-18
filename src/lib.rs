@@ -23,13 +23,21 @@ pub struct TestBot<'game> {
     render_pngs: bool,
     /// Whether the map overlay PNG is rendered already: once per run.
     overlay_rendered: bool,
+    /// Whether the bot has already left: single player runs have no
+    /// opponent, so the match never ends on its own.
+    left: bool,
 }
 
 //
 impl<'game> Bot<'game> for TestBot<'game> {
     fn on_start(cx: Context<'_, 'game>) -> Self {
+        println!(
+            "t={} testbot on_start begin",
+            std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
+        );
         let game = cx.game();
-        game.set_local_speed(1);
+        // The game speed comes from bwapi.ini (speed_override).
+        // game.set_local_speed(0);
         // Debug: the whole map through the API.
         game.enable_flag(Flag::CompleteMapInformation);
         let logger = Rc::new(Logger::open());
@@ -43,7 +51,15 @@ impl<'game> Bot<'game> for TestBot<'game> {
             ),
         );
         let map = map_info::analyze(cx);
+        println!(
+            "t={} testbot bwem done",
+            std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
+        );
         fixture::dump(cx);
+        println!(
+            "t={} testbot fixture done",
+            std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
+        );
         map_info::dump_choke_points(&map);
         logger.line(
             game.frame_count(),
@@ -64,16 +80,31 @@ impl<'game> Bot<'game> for TestBot<'game> {
             draw_walkable_areas: false,
             render_pngs: std::env::var_os("DRAW_MAP_OVERLAYS").is_some_and(|value| value != "0"),
             overlay_rendered: false,
+            left: false,
         }
     }
 
     fn on_frame(&mut self, cx: Context<'_, 'game>) {
+        // Cutoff: with no opponent the match would never end on its own.
+        // Once left, stop all per-frame work; the match end follows.
+        if self.left {
+            return;
+        }
+        if cx.game().frame_count() >= 20_000 {
+            self.left = true;
+            cx.game().leave_game();
+            return;
+        }
         // The overlay PNG renders on the first frame, once per run: by then
         // the match has truly started and any live state is settled. Only
         // with DRAW_MAP_OVERLAYS in the environment: a render costs seconds per
         // map, and the fixture dumps do not need it.
         if !self.overlay_rendered {
             self.overlay_rendered = true;
+            println!(
+                "t={} testbot first frame",
+                std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
+            );
             if self.render_pngs {
                 map_info::render_png(&self.map, &self.expansions);
                 map_info::render_area_png(&self.map);
@@ -86,6 +117,14 @@ impl<'game> Bot<'game> for TestBot<'game> {
         map_info::draw_choke_points(cx, &self.map);
         map_info::draw_bases(cx, &self.map, &self.expansions);
         workers::update(cx, self);
+    }
+
+    fn on_end(self, cx: Context<'_, 'game>, is_winner: bool) {
+        println!(
+            "match end at frame {}, winner {is_winner}, cutoff reached {}",
+            cx.game().frame_count(),
+            self.left
+        );
     }
 }
 
