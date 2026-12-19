@@ -7,6 +7,7 @@ pub mod paths;
 mod workers;
 
 use std::rc::Rc;
+use std::time::Instant;
 
 use bwapi::{Bot, Context, Flag, UnitSet};
 
@@ -17,6 +18,8 @@ pub struct TestBot<'game> {
     minerals: UnitSet<'game>,
     map: bwapi_sdk::bwem::Map,
     expansions: map_info::Expansions,
+    logger: Rc<Logger>,
+    started: Instant,
     /// Thousands of boxes per frame, off unless the ground itself is under study.
     draw_walkable_areas: bool,
     /// Whether the overlay PNGs are rendered: DRAW_MAP_OVERLAYS in the
@@ -29,19 +32,30 @@ pub struct TestBot<'game> {
     left: bool,
 }
 
+fn unix_ms() -> u128 {
+    std::time::UNIX_EPOCH
+        .elapsed()
+        .unwrap_or_default()
+        .as_millis()
+}
+
 //
 impl<'game> Bot<'game> for TestBot<'game> {
     fn on_start(cx: Context<'_, 'game>) -> Self {
-        println!(
-            "t={} testbot on_start begin",
-            std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
-        );
         let game = cx.game();
         // The game speed comes from bwapi.ini (speed_override).
         // game.set_local_speed(0);
         // Debug: the whole map through the API.
         game.enable_flag(Flag::CompleteMapInformation);
         let logger = Rc::new(Logger::open());
+        logger.line(game.frame_count(), &format!("t={} on_start begin", unix_ms()));
+        logger.line(
+            game.frame_count(),
+            &format!(
+                "module: {}",
+                crate::paths::module_path().unwrap_or_else(|| "<unknown>".into())
+            ),
+        );
         logger.line(
             game.frame_count(),
             &format!(
@@ -52,15 +66,9 @@ impl<'game> Bot<'game> for TestBot<'game> {
             ),
         );
         let map = map_info::analyze(cx);
-        println!(
-            "t={} testbot bwem done",
-            std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
-        );
+        logger.line(game.frame_count(), &format!("t={} bwem done", unix_ms()));
         fixture::dump(cx);
-        println!(
-            "t={} testbot fixture done",
-            std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
-        );
+        logger.line(game.frame_count(), &format!("t={} fixture done", unix_ms()));
         map_info::dump_choke_points(&map);
         logger.line(
             game.frame_count(),
@@ -78,6 +86,8 @@ impl<'game> Bot<'game> for TestBot<'game> {
             minerals: game.minerals(),
             map,
             expansions,
+            logger,
+            started: Instant::now(),
             draw_walkable_areas: false,
             render_pngs: std::env::var_os("DRAW_MAP_OVERLAYS").is_some_and(|value| value != "0"),
             overlay_rendered: false,
@@ -91,10 +101,18 @@ impl<'game> Bot<'game> for TestBot<'game> {
         if self.left {
             return;
         }
-        if cx.game().frame_count() >= 20_000 {
+        let frame = cx.game().frame_count();
+        if frame >= 20_000 {
             self.left = true;
             cx.game().leave_game();
             return;
+        }
+        // Heartbeat: wall-clock pace marker, useful in headless runs
+        if frame % 1000 == 0 {
+            self.logger.line(
+                frame,
+                &format!("heartbeat t={}ms +{}", unix_ms(), self.started.elapsed().as_millis()),
+            );
         }
         // The overlay PNG renders on the first frame, once per run: by then
         // the match has truly started and any live state is settled. Only
@@ -102,10 +120,7 @@ impl<'game> Bot<'game> for TestBot<'game> {
         // map, and the fixture dumps do not need it.
         if !self.overlay_rendered {
             self.overlay_rendered = true;
-            println!(
-                "t={} testbot first frame",
-                std::time::UNIX_EPOCH.elapsed().unwrap_or_default().as_millis()
-            );
+            self.logger.line(frame, &format!("t={} first frame", unix_ms()));
             if self.render_pngs {
                 map_info::render_png(&self.map, &self.expansions);
                 map_info::render_area_png(&self.map);
@@ -121,10 +136,13 @@ impl<'game> Bot<'game> for TestBot<'game> {
     }
 
     fn on_end(self, cx: Context<'_, 'game>, is_winner: bool) {
-        println!(
-            "match end at frame {}, winner {is_winner}, cutoff reached {}",
+        self.logger.line(
             cx.game().frame_count(),
-            self.left
+            &format!(
+                "t={} match end, winner {is_winner}, cutoff reached {}",
+                unix_ms(),
+                self.left
+            ),
         );
     }
 }

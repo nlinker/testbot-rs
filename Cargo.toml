@@ -21,3 +21,6 @@ time = { version = "0.3", features = ["formatting", "local-offset", "macros"] }
 bwapi = { path = "../bwapi-rs/crates/bwapi" }
 bwapi-sdk = { path = "../bwapi-rs/crates/sdk" }
 png = "0.18.1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_LibraryLoader"] }
