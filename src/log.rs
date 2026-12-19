@@ -10,7 +10,7 @@ impl Logger {
     }
 
     pub fn open_named(name: &str) -> Logger {
-        let file = File::create(format!("bwapi-data/{name}"))
+        let file = File::create(crate::paths::data_path(name))
             .or_else(|_| File::create(name))
             .ok();
         Logger { file: RefCell::new(file) }

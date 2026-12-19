@@ -91,7 +91,7 @@ pub fn render_png(map: &Map, expansions: &Expansions) {
         }
     }
 
-    canvas.write_png(Path::new("bwapi-data/map-overlay.png"));
+    canvas.write_png(&crate::paths::data_path("map-overlay.png"));
 }
 
 /// Renders the areas into `bwapi-data/map-overlay-area.png`: every walkable
@@ -119,7 +119,7 @@ pub fn render_area_png(map: &Map) {
 
     draw_base_paths(map, &mut canvas);
 
-    canvas.write_png(Path::new("bwapi-data/map-overlay-area.png"));
+    canvas.write_png(&crate::paths::data_path("map-overlay-area.png"));
 }
 
 /// The ground path between every pair of bases: a polyline through the
@@ -344,7 +344,7 @@ pub fn dump_bweb(cx: Context<'_, '_>, map: &Map) {
             wall.defense_angle().to_bits(),
         ));
     }
-    let _ = std::fs::write(format!("bwapi-data/bweb.{race_name}.txt"), text);
+    let _ = std::fs::write(crate::paths::data_path(&format!("bweb.{race_name}.txt")), text);
 }
 
 /// Debug dump of every choke point, once per match: the ends, the center
@@ -383,7 +383,7 @@ pub fn dump_choke_points(map: &Map) {
             ));
         }
     }
-    let _ = std::fs::write("bwapi-data/testbot-chokes.log", text);
+    let _ = std::fs::write(crate::paths::data_path("testbot-chokes.log"), text);
 }
 
 /// The own expansions, found once at the match start.

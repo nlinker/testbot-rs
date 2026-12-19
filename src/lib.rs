@@ -3,6 +3,7 @@
 mod fixture;
 mod log;
 mod map_info;
+pub mod paths;
 mod workers;
 
 use std::rc::Rc;
