@@ -265,7 +265,18 @@ pub fn dump_bweb(cx: Context<'_, '_>, map: &Map) {
             .collect::<Vec<_>>()
             .join(" ")
     }
-    let slot = |t: Option<TilePosition>| t.map_or("-".to_owned(), tile);
+    // The C++ dump's slot() checks TilePosition::isValid: a ComSat slot
+    // can stick out past the map edge on small maps (Volcanis) and must
+    // print as absent
+    let map_size = map.size();
+    let slot = |t: Option<TilePosition>| match t {
+        Some(t)
+            if t.x >= 0 && t.y >= 0 && t.x < map_size.x && t.y < map_size.y =>
+        {
+            tile(t)
+        }
+        _ => "-".to_owned(),
+    };
     let location =
         |station: Option<&bweb::Station>| station.map_or("-".to_owned(), |s| tile(map.base(s.base()).location()));
 
